@@ -1,0 +1,146 @@
+query Inventory($projectId: String!, $checkBinding: Boolean!) {
+  projectToken @include(if: $checkBinding) {
+    projectId
+    environmentId
+  }
+  project(id: $projectId) {
+    id
+    environments(first: 2) {
+      edges {
+        node {
+          id
+        }
+      }
+    }
+    services(first: 100) {
+      pageInfo {
+        hasNextPage
+      }
+      edges {
+        node {
+          id
+          name
+          projectId
+        }
+      }
+    }
+  }
+}
+
+query PollDeployment($id: String!) {
+  deployment(id: $id) {
+    id
+    serviceId
+    projectId
+    environmentId
+    status
+  }
+}
+
+mutation Create($input: ServiceCreateInput!) {
+  serviceCreate(input: $input) {
+    id
+    name
+    projectId
+  }
+}
+
+query CreationMarker(
+  $projectId: String!
+  $environmentId: String!
+  $serviceId: String!
+) {
+  variables(
+    projectId: $projectId
+    environmentId: $environmentId
+    serviceId: $serviceId
+    unrendered: true
+  )
+}
+
+query Instance($environmentId: String!, $serviceId: String!) {
+  serviceInstance(environmentId: $environmentId, serviceId: $serviceId) {
+    service {
+      id
+      name
+      projectId
+    }
+    serviceId
+    environmentId
+    domains {
+      serviceDomains {
+        id
+        domain
+        serviceId
+        environmentId
+        targetPort
+      }
+    }
+    source {
+      image
+      repo
+    }
+    latestDeployment {
+      id
+      status
+    }
+  }
+}
+
+mutation ApplyLimits($input: ServiceInstanceLimitsUpdateInput!) {
+  serviceInstanceLimitsUpdate(input: $input)
+}
+
+mutation AddDomain($input: ServiceDomainCreateInput!) {
+  serviceDomainCreate(input: $input) {
+    id
+    domain
+    serviceId
+    environmentId
+    targetPort
+  }
+}
+
+mutation SetVariables($input: VariableCollectionUpsertInput!) {
+  variableCollectionUpsert(input: $input)
+}
+
+mutation AttachImage(
+  $serviceId: String!
+  $environmentId: String!
+  $input: ServiceInstanceUpdateInput!
+) {
+  serviceInstanceUpdate(
+    serviceId: $serviceId
+    environmentId: $environmentId
+    input: $input
+  )
+}
+
+mutation Deploy($serviceId: String!, $environmentId: String!) {
+  serviceInstanceDeployV2(serviceId: $serviceId, environmentId: $environmentId)
+}
+
+mutation RemoveDomain($id: String!) {
+  serviceDomainDelete(id: $id)
+}
+
+mutation RemoveService($id: String!, $environmentId: String!) {
+  serviceDelete(id: $id, environmentId: $environmentId)
+}
+
+query TrialDeployments($input: DeploymentListInput!) {
+  deployments(first: 10, input: $input) {
+    pageInfo {
+      hasNextPage
+    }
+    edges {
+      node {
+        id
+        serviceId
+        projectId
+        environmentId
+      }
+    }
+  }
+}
