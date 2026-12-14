@@ -1,0 +1,9 @@
+packages:
+  - tests
+onlyBuiltDependencies:
+  - esbuild
+# Give the shared Drizzle driver access to the test workspace's optional peer.
+publicHoistPattern:
+  - "@electric-sql/pglite"
+dedupePeerDependents: false
+autoInstallPeers: false
