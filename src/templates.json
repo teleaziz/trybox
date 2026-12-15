@@ -1,0 +1,57 @@
+{
+  "flatnotes": {
+    "name": "Flatnotes",
+    "description": "Search a sample engineering notebook and edit a release checklist in Markdown.",
+    "image": "ghcr.io/teleaziz/trybox-flatnotes@sha256:0b558b21509bc490e593ebdc763737e70bb88aa0d6434b70aea9fe84cae3bd71",
+    "port": 8080,
+    "open": "/",
+    "probe": {
+      "path": "/",
+      "contains": "flatnotes"
+    },
+    "icon": "notebook",
+    "theme": "peach"
+  },
+  "pocketbase": {
+    "name": "PocketBase",
+    "description": "Explore a database in the admin dashboard. Edit a task record and change its status.",
+    "image": "ghcr.io/teleaziz/trybox-pocketbase@sha256:832a4fe95216837afd6a2f7ca57acb23c2f0d485030e25c78d6e88bc3a030a51",
+    "port": 8090,
+    "open": "/_/",
+    "probe": {
+      "path": "/api/health",
+      "jsonCode": 200
+    },
+    "login": "email",
+    "icon": "database",
+    "theme": "blue"
+  },
+  "vikunja": {
+    "name": "Vikunja",
+    "description": "Plan a product launch on a Kanban board. Move tasks between columns as the sprint progresses.",
+    "image": "ghcr.io/teleaziz/trybox-vikunja@sha256:71e0c37629de5a39a1037580b3aeea80d7aafe61a06181d4066a18bb0e19b868",
+    "port": 8080,
+    "open": "/projects/2/12",
+    "probe": {
+      "path": "/_trybox/vikunja",
+      "equals": "vikunja ready"
+    },
+    "icon": "columns",
+    "theme": "mint",
+    "build": "boards"
+  },
+  "grafana": {
+    "name": "Grafana",
+    "description": "Investigate a Black Friday traffic spike. Compare checkout latency and errors, then edit a dashboard panel.",
+    "image": "ghcr.io/teleaziz/trybox-grafana@sha256:ff930526e1ce1ad853415387045e5c278ecebd4c808142de44d857126abfacc7",
+    "port": 8080,
+    "open": "/d/black-friday/black-friday",
+    "probe": {
+      "path": "/_trybox/grafana",
+      "equals": "grafana ready"
+    },
+    "icon": "chart",
+    "theme": "violet",
+    "build": "boards"
+  }
+}
