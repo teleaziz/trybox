@@ -16,7 +16,8 @@
     "test": "vitest run",
     "e2e": "pnpm build && playwright test",
     "setup:env": "node --import tsx src/setup.ts",
-    "codegen": "graphql-codegen --config src/railway/codegen.ts"
+    "codegen": "graphql-codegen --config src/railway/codegen.ts",
+    "test:templates": "node --test templates/checks.mjs && python3 -B templates/check_flatnotes.py"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.12",
