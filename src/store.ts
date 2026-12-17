@@ -97,7 +97,6 @@ async function queueCleanup(tx: DB, row: Row, now: number, message: string) {
   delete s.cleanupError;
   delete s.secret;
   const updated = await save(tx, row, now, message);
-  // Keep the current lease until the outstanding operation returns or expires.
   await tx
     .insert(jobs)
     .values({ id: row.id, step: "locate", due: now })
@@ -126,6 +125,42 @@ async function stop(
         ? "Trial expired. Removing resources."
         : "Removal requested."),
   );
+}
+
+async function recordLateResult(
+  tx: DB,
+  row: Row,
+  result: Infrastructure,
+  now: number,
+) {
+  if (!result.serviceId && !result.domain && !result.deploymentId) return;
+  await tx.insert(receipts).values({ session: row.id, result });
+  const s = row.state;
+  const conflict =
+    result.serviceId && s.serviceId && result.serviceId !== s.serviceId;
+  if (conflict && s.desired === "running") {
+    await stop(
+      tx,
+      row,
+      now,
+      "failed",
+      "Conflicting service IDs. Operator review required.",
+    );
+  } else if (
+    s.desired === "destroyed" &&
+    s.phase !== "cleanup_failed" &&
+    (conflict || s.phase === s.outcome)
+  ) {
+    await queueCleanup(
+      tx,
+      row,
+      now,
+      "Late provider result received. Rechecking cleanup.",
+    );
+  } else if (result.serviceId && !s.serviceId) {
+    // Invalidate a lookup that started before this ID was recorded.
+    await save(tx, row, now);
+  }
 }
 
 async function failedCleanup(tx: DB, id: string, scope: Scope) {
@@ -521,8 +556,7 @@ export class Store {
   ): Promise<Claim | undefined> {
     return this.db.transaction(async (tx) => {
       const now = this.clock();
-      // Serialize admission only. Already-started launches hold both slots across polls.
-      await tx.execute(sql`select pg_advisory_xact_lock(747281)`);
+      // A launch keeps its slot between steps, including while waiting to poll.
       const [{ count }] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(sessions)
@@ -538,7 +572,6 @@ export class Store {
         .innerJoin(jobs, eq(sessions.id, jobs.id))
         .where(
           and(
-            lte(jobs.until, now),
             lte(jobs.due, now),
             only ? eq(jobs.id, only) : undefined,
             count >= 2 ? sql`state->>'phase'<>'queued'` : undefined,
@@ -588,27 +621,18 @@ export class Store {
         now,
         started ? "Checking the trial environment." : undefined,
       );
-      const [leased] = await tx
-        .update(jobs)
-        .set({ lease: randomUUID(), until: now + 60_000 })
-        .where(eq(jobs.id, row.id))
-        .returning();
-      return { row: updated, job: leased, replay };
+      return { row: updated, job, replay };
     });
   }
-  // Recheck the lease and receipts before using a saved ID, including jobs
-  // queued by a previous worker. No database lock spans a provider request.
-  async canUseService({ row, job }: Claim) {
+  // Cancellation or conflicting evidence can invalidate a saved service ID.
+  async canUseService({ row }: Claim) {
     const [current] = await this.db
       .select({ id: sessions.id })
       .from(sessions)
-      .innerJoin(jobs, eq(jobs.id, sessions.id))
       .where(
         and(
           eq(sessions.id, row.id),
           eq(sessions.version, row.version),
-          eq(jobs.lease, job.lease!),
-          gt(jobs.until, this.clock()),
           sql`not exists (select 1 from receipts where session = ${row.id}
           and result->>'serviceId' <> ${row.state.serviceId})`,
         ),
@@ -622,29 +646,18 @@ export class Store {
         .from(sessions)
         .where(eq(sessions.id, row.id))
         .for("update");
-      const [pending] = await tx
-        .select()
-        .from(jobs)
-        .where(eq(jobs.id, row.id))
-        .for("update");
       const now = this.clock();
-      const same = pending && pending.lease === job.lease;
       const s = current.state;
-      const release = { lease: null, until: 0 };
-      const patch =
-        decision.kind === "next" || decision.kind === "fail"
-          ? decision.patch
-          : undefined;
-      if (!same || pending.until <= now || current.version !== row.version) {
-        // Stop preserves the outstanding lease. Only its original writer can
-        // prove the cancelled create never left this process.
+      const patch = "patch" in decision ? decision.patch : undefined;
+      if (current.version !== row.version) {
+        // Only a cancellation immediately following this create can use its
+        // proof that no request was sent. A later step supersedes that proof.
         if (
-          same &&
-          !replay &&
-          job.step === "create" &&
-          pending.step === "locate" &&
+          current.version === row.version + 1 &&
           s.desired === "destroyed" &&
           !s.serviceId &&
+          !replay &&
+          job.step === "create" &&
           decision.kind === "retry" &&
           decision.unsent
         ) {
@@ -652,36 +665,7 @@ export class Store {
           delete s.creationMarker;
           await save(tx, current, now);
         }
-        // Keep late evidence separate from versioned state. Only a fresh lease can act on it.
-        if (patch && (patch.serviceId || patch.domain || patch.deploymentId)) {
-          await tx.insert(receipts).values({ session: row.id, result: patch });
-          const conflicting =
-            patch.serviceId && s.serviceId && patch.serviceId !== s.serviceId;
-          if (conflicting && s.desired === "running") {
-            await stop(
-              tx,
-              current,
-              now,
-              "failed",
-              "Conflicting service IDs. Operator review required.",
-            );
-          } else if (
-            (!pending || conflicting) &&
-            s.desired === "destroyed" &&
-            s.phase !== "cleanup_failed"
-          ) {
-            await queueCleanup(
-              tx,
-              current,
-              now,
-              "Late provider result received. Rechecking cleanup.",
-            );
-          } else if (patch.serviceId && !s.serviceId) {
-            // Invalidate any lookup that started before this ID was recorded.
-            await save(tx, current, now);
-          }
-        }
-        if (same) await tx.update(jobs).set(release).where(eq(jobs.id, row.id));
+        if (patch) await recordLateResult(tx, current, patch, now);
         return;
       }
       const drop = () => tx.delete(jobs).where(eq(jobs.id, row.id));
@@ -722,7 +706,6 @@ export class Store {
           await tx
             .update(jobs)
             .set({
-              ...release,
               step: decision.step,
               attempts: 0,
               due: now + (decision.delay ?? 0),
@@ -730,12 +713,12 @@ export class Store {
             .where(eq(jobs.id, row.id));
           break;
         case "retry":
-          if (unsent) await save(tx, current, now);
+          // Consume the version even when only the retry schedule changed.
+          await save(tx, current, now);
           await tx
             .update(jobs)
             .set({
-              ...release,
-              attempts: pending.attempts + 1,
+              attempts: job.attempts + 1,
               due: Math.min(s.deadline, now + decision.delay),
             })
             .where(eq(jobs.id, row.id));

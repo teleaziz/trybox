@@ -9,7 +9,7 @@ async function retry() {
     .tuple([z.uuid(), z.literal("--confirm-absent").optional()])
     .parse([process.argv[2], process.argv[3]]);
   if (process.argv.length > 4) throw new Error("Unexpected arguments");
-  const { runtime, close } = await live();
+  const { runtime, canRun, close } = await live("operator");
   try {
     const { store, scope } = runtime;
     if (action === "--confirm-absent") {
@@ -23,7 +23,7 @@ async function retry() {
     const until = Date.now() + 200_000;
     let last = 0;
     while (Date.now() < until) {
-      if (!(await tick(runtime, id))) await wait(750);
+      if (!canRun || !(await tick(runtime, id))) await wait(750);
       const history = await store.history(id, last);
       for (const event of history) last = event.id;
       const current = history.at(-1);

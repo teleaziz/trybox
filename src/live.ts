@@ -1,11 +1,11 @@
 import { env, workerConfig } from "./config";
-import { connect } from "./db";
+import { connect, openRunner } from "./db";
 import { vault } from "./crypto";
 import { Store } from "./store";
 import { RailwayProvider } from "./railway/index";
 import { templateIds } from "./catalog";
 
-export async function live() {
+export async function live(mode: "worker" | "operator" = "worker") {
   const { connection, key, scope, images, token, tokenType } = workerConfig(
     env("worker"),
   );
@@ -13,8 +13,38 @@ export async function live() {
     if (!images[id])
       console.warn("Unpublished template in src/templates.json:", id);
   }
-  const { db, close } = await connect(connection);
-  const store = new Store(db, vault(key));
   const provider = new RailwayProvider({ ...scope, token, tokenType });
-  return { runtime: { store, scope, provider, images }, close };
+  const credentials = vault(key);
+  const pool = await connect(connection);
+  const runner = await openRunner(connection).catch(async (error) => {
+    await pool.close();
+    throw error;
+  });
+  if (!runner && mode === "worker") {
+    await pool.close();
+    throw new Error(
+      "A Trybox worker is already running against this database.",
+    );
+  }
+  const disconnected = () => {
+    console.error(
+      "Worker database connection lost. Restart to resume pending steps.",
+    );
+    process.exit(1);
+  };
+  runner?.client.on("error", disconnected);
+  runner?.client.on("end", disconnected);
+  // Inventory checks can run while a job transaction is in progress.
+  const inventory = { store: new Store(pool.db, credentials), scope, provider };
+  const store = runner ? new Store(runner.db, credentials) : inventory.store;
+  return {
+    runtime: { store, scope, provider, images },
+    inventory,
+    canRun: !!runner,
+    async close() {
+      runner?.client.off("end", disconnected);
+      await runner?.client.end();
+      await pool.close();
+    },
+  };
 }

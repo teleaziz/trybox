@@ -71,7 +71,11 @@ stateDiagram-v2
     Closed --> Removing: Late evidence or verified reappearance
 ```
 
-The diagram groups the four launch phases together. The [worker](../src/execution.ts) claims one saved step at a time. It records write intent before making a network request, then commits the result only if the lease and session version still match. A job can be reclaimed after its 60-second lease expires. No transaction stays open during a provider request.
+The diagram groups the four launch phases together. One [worker loop](../src/loop.ts) executes one saved step at a time. Up to two launches can be in progress. While one waits for its next deployment poll, the worker can advance another session. Cleanup takes priority among due jobs.
+
+The [worker connection](../src/db.ts) holds a PostgreSQL advisory lock for its lifetime. A second worker cannot start until that connection closes. Inventory checks use a separate pool so they can run during provisioning.
+
+Each [step](../src/execution.ts) records intent and increments the session version before calling Railway outside the transaction. The worker advances the job only if the version still matches. A cancellation changes the version immediately. After a crash, the replacement worker can resume a due step as soon as PostgreSQL releases the connection lock.
 
 ### Provisioning
 

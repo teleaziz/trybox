@@ -31,7 +31,7 @@ function input(step: Step, cleanup = false) {
   return { ...data, store, provider, scope, images, jitter: () => 0 };
 }
 
-it("executes one operation per lease across a deferred domain and explicit deploy", async () => {
+it("executes one operation per step across a deferred domain and explicit deploy", async () => {
   provider.hooks.domain = async () => {
     delete provider.hooks.domain;
     throw new ProviderError("invalid");
@@ -85,7 +85,7 @@ it("executes one operation per lease across a deferred domain and explicit deplo
   ]);
 });
 
-it("requires a separate verify lease even after deletion succeeds", async () => {
+it("requires a separate verification step even after deletion succeeds", async () => {
   const data = input("locate", true);
   data.row.state.createAttempted = true;
   data.row.state.serviceId = "owned";

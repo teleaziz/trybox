@@ -7,11 +7,11 @@
 | Policy | Default |
 | --- | --- |
 | Session capacity | Two per owner, six total, including unverified cleanup |
-| Concurrent launches | Two |
+| Launches in progress | Up to two, interleaved by one worker |
 | Queue wait | Up to ten minutes |
 | Launch deadline | Three minutes from the first provisioning claim |
 | Trial duration | 30 minutes from the first successful readiness probe |
-| Worker lease | 60 seconds for one step |
+| Job execution | One step at a time per platform database |
 | Live expiry sweep | Every 30 seconds |
 | Inventory and health checks | At startup and every five minutes |
 | Cleanup deadline | Three minutes from the first claim in each cleanup window |
@@ -19,6 +19,8 @@
 These are Trybox policies. Railway quotas and actual startup times can differ. The worker requests 0.5 vCPU and 0.5 GB per trial replica. Verify effective limits for your account.
 
 ## Troubleshoot delayed progress
+
+If startup reports an existing worker, check the active deployment and any running cleanup or live trial command. Only one connection can hold the worker advisory lock. A disconnected worker exits. Restart it after connectivity recovers to resume due jobs.
 
 If the web log shows `Session event listener disconnected`, check PostgreSQL connectivity, available connections and the [pooling mode](deployment.md#3-configure-the-services). Expect one `trybox-events` session per running web process in `pg_stat_activity`. An idle listener is normal. The web process retries after one second and backs off to 30 seconds for repeated connection failures. On reconnect, it reads missed events for open streams.
 
@@ -75,7 +77,7 @@ After resolving access and checking ownership, run this command with the worker 
 pnpm retry:cleanup <session-uuid>
 ```
 
-This queues a fresh ownership check and **can delete the verified service**. If evidence conflicts, keep the session under review. Never delete services by prefix.
+This queues a fresh ownership check and **can delete the verified service**. When the worker is running, the command follows its progress. Otherwise the command takes the worker lock and runs only this session’s cleanup. If evidence conflicts, keep the session under review. Never delete services by prefix.
 
 ### Confirm an absent creation
 

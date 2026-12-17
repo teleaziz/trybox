@@ -80,7 +80,7 @@ try {
   docker(["restart", web]);
   check(true);
   console.log(
-    "Postgres, authenticated API, SSE delivery and reconnect, fake provider, web restart and cleanup passed.",
+    "Postgres, single worker and restart, authenticated API, SSE delivery and reconnect, fake provider, web restart and cleanup passed.",
   );
 } finally {
   try {
@@ -93,7 +93,7 @@ try {
 // This function runs in a separate process inside the built web image.
 async function verify(restart) {
   const { default: assert } = await import("node:assert/strict");
-  const { connect } = await import("./src/db.ts");
+  const { openRunner } = await import("./src/db.ts");
   const { vault } = await import("./src/crypto.ts");
   const { Store } = await import("./src/store.ts");
   const { FakeProvider } = await import("./tests/fake.ts");
@@ -136,9 +136,19 @@ async function verify(restart) {
     assert.ok(ready.credentials?.password);
     assert.equal((await api("/api/sessions/" + id, "DELETE")).status, 202);
   }
-  const { db, close } = await connect(DATABASE_URL);
+  const runner = await openRunner(DATABASE_URL);
+  assert.ok(
+    runner,
+    "worker must be able to restart after the prior runner exits",
+  );
+  const { db, client } = runner;
   let stream;
   try {
+    assert.equal(
+      await openRunner(DATABASE_URL),
+      undefined,
+      "second worker must not run",
+    );
     const response = await fetch(
       PUBLIC_ORIGIN + "/api/sessions/" + id + "/events",
       {
@@ -198,6 +208,6 @@ async function verify(restart) {
     throw new Error("Unexpected trial state");
   } finally {
     await stream?.cancel();
-    await close();
+    await client.end();
   }
 }

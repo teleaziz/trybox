@@ -5,12 +5,12 @@ import { reconcile } from "./reconcile";
 const controller = new AbortController();
 process.once("SIGTERM", () => controller.abort());
 process.once("SIGINT", () => controller.abort());
-const { runtime, close } = await live();
+const { runtime, inventory, close } = await live();
 console.log("Trybox worker ready. Live trials enabled.");
 let review: Promise<void> | undefined;
 function checkInventory() {
   if (review) return;
-  review = reconcile(runtime)
+  review = reconcile(inventory)
     .then((report) => {
       if (Object.values(report).some((count) => count > 0))
         console.warn("Trial reconciliation", report);

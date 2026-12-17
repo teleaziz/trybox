@@ -4,7 +4,7 @@ import { Problem } from "./store";
 type ReviewRuntime = Pick<Runtime, "provider" | "scope" | "store">;
 
 // Read versions before observing Railway. A concurrent stop, retry or new
-// lease invalidates the observation. No provider request runs in a transaction.
+// step invalidates the observation. No provider request runs in a transaction.
 export async function reconcile({ store, scope, provider }: ReviewRuntime) {
   const rows = await store.reconciliationTargets(scope);
   const outsideScope = await store.outsideScope(scope);

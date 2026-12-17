@@ -28,7 +28,7 @@ async function drain() {
   for (let i = 0; i < 20; i++) {
     const [job] = await database.db.select().from(jobs);
     if (!job) return;
-    now = Math.max(now, job.due, job.until);
+    now = Math.max(now, job.due);
     await run();
   }
   throw Error("Unexpected retry loop");
@@ -257,7 +257,7 @@ it("checks late receipts under lock and lets an operator recover a receipt-only 
   expect(provider.services.size).toBe(0);
 });
 
-it("rejects stale operator confirmation if another worker has reclaimed cleanup", async () => {
+it("rejects stale operator confirmation after cleanup resumes", async () => {
   const { row } = await crashBeforeCreate();
   provider.hooks.inventory = async () => {
     await store.retryCleanup(row.id, scope);
@@ -464,7 +464,7 @@ it("requires the creation marker to clean up a cancelled write with a lost respo
   expect((await state(id)).phase).toBe("destroyed");
 });
 
-it("preserves a local refusal that races with cancellation on the same lease", async () => {
+it("preserves a local refusal that races with cancellation", async () => {
   const { id } = await launch();
   vi.spyOn(provider, "create").mockImplementationOnce(async () => {
     await store.destroy("user", id);
@@ -476,12 +476,11 @@ it("preserves a local refusal that races with cancellation on the same lease", a
   expect(provider.calls).toEqual(["imageAccessible", "find"]);
 });
 
-it("will not clear create intent from a different lease", async () => {
+it("keeps create intent once a newer cleanup step has started", async () => {
   const { id } = await launch();
   await run();
   const claim = (await store.claim(scope, images))!;
   await store.destroy("user", id);
-  now += 60001;
   await store.claim(scope, images);
   await store.commit(claim, { kind: "retry", delay: 200, unsent: true });
   expect((await state(id)).createAttempted).toBe(true);
@@ -493,7 +492,8 @@ it("checks the late ID on provisioning replay even when the name has been reused
   const claim = (await store.claim(scope, images))!;
   const { name } = claim.row.state;
   const result = await execute({ ...runtime(), ...claim });
-  now += 60001;
+  restart();
+  expect((await store.claim(scope, images))?.replay).toBe(true);
   await store.commit(claim, result);
   provider.services.set("renamed", provider.services.get(name)!);
   provider.services.set(name, "replacement");
@@ -508,7 +508,7 @@ it("checks the late ID on provisioning replay even when the name has been reused
 it.each([
   "during lookup",
   "queued removal",
-  "leased removal",
+  "before executing removal",
   "after cleanup",
   "while ready",
 ])("invalidates conflicting service evidence %s", async (when) => {
@@ -518,7 +518,6 @@ it.each([
   // Simulate a second candidate that would otherwise pass marker recovery.
   const { name, creationMarker } = claim.row.state;
   await provider.create({ ...scope, name }, creationMarker!);
-  now += 60001;
   const late = () =>
     store.commit(claim, {
       kind: "next",
@@ -546,7 +545,7 @@ it.each([
         expect((await state(id)).phase).toBe("destroyed");
         provider.calls.length = 0;
       }
-      if (when === "leased removal") {
+      if (when === "before executing removal") {
         const remove = (await store.claim(scope, images))!;
         await late();
         const decision = await execute({ ...runtime(), ...remove });
@@ -645,7 +644,7 @@ it.each(["claim", "sweep"])(
   },
 );
 
-it("can recover cleanup after a lost lease even with no create intent", async () => {
+it("can recover cleanup after a worker crash even with no create intent", async () => {
   const { id } = await launch();
   await store.destroy("user", id);
   await store.claim(scope, images);
@@ -734,7 +733,6 @@ it("never schedules removal for a replacement while the create receipt is outsta
   const { name } = claim.row.state;
   const original = provider.services.get(name)!;
   await store.destroy("user", id);
-  now += 60001;
   provider.services.set("renamed", original);
   provider.services.set(name, "replacement");
   await run();

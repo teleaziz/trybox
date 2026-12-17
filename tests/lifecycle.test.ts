@@ -8,6 +8,7 @@ import { Store } from "../src/store";
 import { FakeProvider } from "./fake";
 import { testDatabase } from "./database";
 import { tick } from "../src/execution";
+import { loop } from "../src/loop";
 import { ProviderError } from "../src/provider";
 import { api } from "../src/api";
 
@@ -33,12 +34,31 @@ async function run(until?: Step) {
   for (let i = 0; i < 40; i++) {
     const [pending] = await database.db.select().from(jobs);
     if (!pending || pending.step === until) return;
-    now = Math.max(now, pending.due, pending.until);
+    now = Math.max(now, pending.due);
     await tick(runtime());
   }
   throw new Error("Did not settle");
 }
 describe("Durable lifecycle", () => {
+  it("finishes the current step on shutdown without claiming a second launch", async () => {
+    const first = await launch();
+    now++;
+    const second = await launch();
+    const controller = new AbortController();
+    provider.hooks.imageAccessible = async () => controller.abort();
+
+    await loop(runtime(), controller.signal);
+
+    expect(provider.calls).toEqual(["imageAccessible", "find"]);
+    expect(await database.db.select().from(jobs)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: first.id, step: "create" }),
+        expect.objectContaining({ id: second.id, step: "resolve" }),
+      ]),
+    );
+    expect((await current(second.id)).phase).toBe("queued");
+  });
+
   it("never claims legacy jobs from another provider", async () => {
     const { id } = await launch();
     await database.db.execute(sql`update sessions
@@ -102,10 +122,11 @@ describe("Durable lifecycle", () => {
       await launch(user);
     }
     await expect(launch("d")).rejects.toMatchObject({ status: 429 });
-    const claims = await Promise.all(
-      Array.from({ length: 3 }, () => store.claim(scope, images)),
-    );
-    expect(claims.filter(Boolean)).toHaveLength(2);
+    // A single runner can interleave two launches while the others wait.
+    const queued = await database.db.select().from(jobs);
+    for (const [i, job] of queued.entries()) {
+      expect(await tick(runtime(), job.id)).toBe(i < 2);
+    }
   });
   it("starts expiry at readiness, encrypts secrets, sweeps after browser close", async () => {
     const { id } = await launch();
@@ -140,20 +161,31 @@ describe("Durable lifecycle", () => {
     expect((await current(id)).phase).toBe("ready");
     expect(provider.calls.filter((x) => x === "create")).toHaveLength(1);
   });
-  it("does not accept stale lease commits and retains late service IDs", async () => {
+  it("ignores a second result after scheduling a retry for the same step", async () => {
+    const { id } = await launch();
+    const step = (await store.claim(scope, images))!;
+    await store.commit(step, { kind: "retry", delay: 2000 });
+    await store.commit(step, { kind: "next", step: "create" });
+    expect(await database.db.select().from(jobs)).toEqual([
+      { id, step: "resolve", due: now + 2000, attempts: 1 },
+    ]);
+  });
+
+  it("resumes a saved create immediately on restart and retains the late ID", async () => {
     const { id } = await launch();
     await run("create");
-    const lease = (await store.claim(scope, images))!;
+    const interrupted = (await store.claim(scope, images))!;
     const serviceId = await provider.create(
       {
         ...scope,
-        name: lease.row.state.name,
+        name: interrupted.row.state.name,
       },
-      lease.row.state.creationMarker!,
+      interrupted.row.state.creationMarker!,
     );
-    now += 60001;
-    await tick(runtime());
-    await store.commit(lease, {
+    store = new Store(database.db, store.vault, () => now);
+    expect(await tick(runtime())).toBe(true);
+    expect((await current(id)).serviceId).toBe(serviceId);
+    await store.commit(interrupted, {
       kind: "next",
       step: "limits",
       patch: { serviceId },

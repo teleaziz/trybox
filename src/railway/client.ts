@@ -39,8 +39,7 @@ export function client({ token, tokenType }: RailwayOptions) {
     headers.set("authorization", "Bearer " + token);
   else throw new ProviderError("invalid");
 
-  // Share the provider's cooldown across both worker loops. The durable job
-  // runner owns retries and deadlines, so never sleep while holding a lease.
+  // Share the cooldown with inventory checks. The worker schedules retries.
   let resumeAt = 0;
 
   return async function request<T, V>(

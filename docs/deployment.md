@@ -13,7 +13,7 @@ docker build --platform linux/amd64 -t trybox-platform:local .
 node tests/platform-smoke.mjs
 ```
 
-The [smoke test](../tests/platform-smoke.mjs) starts an isolated PostgreSQL 17 instance and the production web image. It checks invite authentication, mounts a test-only provider for the session lifecycle, interrupts the database listener to test event replay, restarts the web process and verifies cleanup. It exposes no host ports and stops both containers on exit. No Railway token is needed.
+The [smoke test](../tests/platform-smoke.mjs) starts an isolated PostgreSQL 17 instance and the production web image. It verifies worker exclusion and restart, invite authentication and cleanup with a fake provider. It interrupts the database listener to test event replay and restarts the web process to check session recovery. It exposes no host ports and stops both containers on exit. No Railway token is needed.
 
 ## 1. Separate the projects
 
@@ -54,7 +54,7 @@ For local runs against Railway, use `pnpm setup:env` to generate private files f
 | Worker | `TRIAL_TOKEN_TYPE`, `TRIAL_TOKEN` | Token type `project` or `workspace` and the corresponding secret. |
 | Worker | `ALLOW_LIVE_TRIALS` | Set to `true` only after checking scope, permissions, costs and the cleanup procedure. |
 
-Use PostgreSQL 14 or later for [`CREATE OR REPLACE TRIGGER`](https://www.postgresql.org/docs/14/sql-createtrigger.html). Both services initialize the tables, trigger function and event trigger at startup. Use the same schema owner for both. Each web replica needs one persistent [`LISTEN`](https://www.postgresql.org/docs/current/sql-listen.html) connection in addition to its pool of up to six connections. [Transaction pooling](https://www.pgbouncer.org/features.html) cannot maintain this subscription.
+Use PostgreSQL 14 or later for [`CREATE OR REPLACE TRIGGER`](https://www.postgresql.org/docs/14/sql-createtrigger.html). Both services initialize the tables, trigger function and event trigger at startup. Use the same schema owner for both. Each web replica needs one persistent [`LISTEN`](https://www.postgresql.org/docs/current/sql-listen.html) connection in addition to its pool of up to six connections. [Transaction pooling](https://www.pgbouncer.org/features.html) cannot maintain this subscription or the worker’s session advisory lock. The worker uses one dedicated connection for jobs and a separate pool for inventory checks.
 
 Keep worker secrets out of the web service, client bundle, Git and screenshots. The catalog is the sole source of image pins. If you previously set per-app image variables in Railway, you can remove them after deploying this revision.
 
@@ -78,6 +78,8 @@ Deploy the root [Dockerfile](../Dockerfile) twice from the same revision in the 
 | --- | --- | --- |
 | Web | `node --import tsx src/server.ts` (default) | Generate the public domain, set the matching origin and configure an HTTP health check at `/healthz`. |
 | Worker | `node --import tsx src/worker.ts` | Keep one replica running continuously. Leave the public domain and HTTP health check unset. |
+
+Stop the previous worker before starting its replacement. When upgrading from per-job leases, let any running cleanup or spike commands finish before starting the new worker. Older workers do not take the database-wide lock. Existing databases can retain the unused `jobs.lease` and `jobs.until` columns. No data migration is required.
 
 To run the platform locally against Railway, run `pnpm build && pnpm web` in one terminal and `pnpm worker` in another. Open the configured `PUBLIC_ORIGIN` and sign in with an invite code.
 
