@@ -12,9 +12,9 @@ const invite = process.env.TRYBOX_TEST_INVITE;
 if (!invite) throw new Error("Playwright must supply a test invite.");
 const port = Number(process.env.TRYBOX_TEST_PORT);
 const origin = "http://127.0.0.1:" + port;
-const { db, close } = await testDatabase();
+const { db, notifications, close } = await testDatabase();
 const store = new Store(db, vault(randomBytes(32)));
-const app = api(store, { origin, invites: [invite] });
+const app = api(store, { origin, invites: [invite] }, notifications);
 const controller = new AbortController();
 const provider = new FakeProvider();
 if (process.env.TRYBOX_TEST_SCENARIO === "failure")

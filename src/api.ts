@@ -1,24 +1,41 @@
 import { timingSafeEqual } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { getSignedCookie, setSignedCookie, deleteCookie } from "hono/cookie";
-import { streamSSE } from "hono/streaming";
+import { HTTPException } from "hono/http-exception";
+import { validator } from "hono/validator";
+import { streamSession } from "./session-stream";
 import { bodyLimit } from "hono/body-limit";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { z } from "zod";
 import { catalog, templateIds } from "./catalog";
 import { Problem, Store } from "./store";
+import type { SessionNotifications } from "./notifications";
 
 interface Options {
   origin: string;
   invites: string[];
 }
-async function parse<T>(c: Context, schema: z.ZodType<T>) {
-  const result = schema.safeParse(await c.req.json().catch(() => null));
-  if (!result.success) throw new Problem(400, "Invalid request.");
-  return result.data;
+function jsonBody<T>(schema: z.ZodType<T>) {
+  return validator("json", (value) => {
+    const result = schema.safeParse(value);
+    if (!result.success) throw new Problem(400, "Invalid request.");
+    return result.data;
+  });
 }
 
-export function api(store: Store, { origin, invites }: Options) {
+const loginBody = jsonBody(z.strictObject({ inviteCode: z.string().max(512) }));
+const launchBody = jsonBody(
+  z.strictObject({
+    templateId: z.enum(templateIds),
+    idempotencyKey: z.uuid(),
+  }),
+);
+
+export function api(
+  store: Store,
+  { origin, invites }: Options,
+  notifications: SessionNotifications,
+) {
   const app = new Hono<{ Variables: { owner: string } }>();
   const cookie = "trybox_railway";
   const signingKey = store.vault.sign("cookies");
@@ -34,6 +51,8 @@ export function api(store: Store, { origin, invites }: Options) {
     });
   }
   app.onError((error, c) => {
+    if (error instanceof HTTPException && error.status === 400)
+      return c.json({ error: "Invalid request." }, 400);
     if (error instanceof Problem)
       return c.json({ error: error.message }, error.status);
     console.error(
@@ -73,90 +92,55 @@ export function api(store: Store, { origin, invites }: Options) {
     if (owner && identities.includes(owner)) c.set("owner", owner);
     await next();
   });
-  app.get("/api/me", async (c) => {
-    return c.json({ authenticated: !!c.get("owner") });
-  });
-  app.post("/api/login", async (c) => {
-    const { inviteCode } = await parse(
-      c,
-      z.strictObject({ inviteCode: z.string().max(512) }),
-    );
-    const owner = store.vault.sign("invite:" + inviteCode);
-    if (
-      !identities.some((id) =>
-        timingSafeEqual(Buffer.from(id), Buffer.from(owner)),
+  const routes = app
+    .get("/api/me", (c) => c.json({ authenticated: !!c.get("owner") }))
+    .post("/api/login", loginBody, async (c) => {
+      const { inviteCode } = c.req.valid("json");
+      const owner = store.vault.sign("invite:" + inviteCode);
+      if (
+        !identities.some((id) =>
+          timingSafeEqual(Buffer.from(id), Buffer.from(owner)),
+        )
       )
+        throw new Problem(401, "Invalid invite code.");
+      await signIn(c, owner);
+      return c.json({ authenticated: true });
+    })
+    .post("/api/logout", (c) => {
+      deleteCookie(c, cookie, { path: "/" });
+      return c.body(null, 204);
+    })
+    .use("/api/*", async (c, next) => {
+      if (!c.get("owner")) throw new Problem(401, "Enter your invite code.");
+      await next();
+    })
+    .get("/api/templates", (c) => c.json(templates))
+    .get("/api/sessions", async (c) => c.json(await store.list(c.get("owner"))))
+    .post("/api/sessions", launchBody, async (c) => {
+      const { templateId, idempotencyKey } = c.req.valid("json");
+      const row = await store.launch(
+        c.get("owner"),
+        templateId,
+        idempotencyKey,
+      );
+      return c.json(store.view(row), 202);
+    })
+    .get("/api/sessions/:id", async (c) =>
+      c.json(await store.detail(c.get("owner"), c.req.param("id"))),
     )
-      throw new Problem(401, "Invalid invite code.");
-    await signIn(c, owner);
-    return c.json({ authenticated: true });
-  });
-  app.post("/api/logout", (c) => {
-    deleteCookie(c, cookie, { path: "/" });
-    return c.body(null, 204);
-  });
-  app.use("/api/*", async (c, next) => {
-    if (!c.get("owner")) throw new Problem(401, "Enter your invite code.");
-    await next();
-  });
-  app.get("/api/templates", (c) => c.json(templates));
-  app.get("/api/sessions", async (c) =>
-    c.json(await store.list(c.get("owner"))),
-  );
-  app.post("/api/sessions", async (c) => {
-    const body = await parse(
-      c,
-      z.strictObject({
-        templateId: z.enum(templateIds),
-        idempotencyKey: z.uuid(),
-      }),
-    );
-    const row = await store.launch(
-      c.get("owner"),
-      body.templateId,
-      body.idempotencyKey,
-    );
-    return c.json(store.view(row), 202);
-  });
-  app.get("/api/sessions/:id", async (c) => {
-    const row = await store.get(c.get("owner"), c.req.param("id"));
-    return c.json({
-      ...store.view(row, true),
-      events: await store.history(row.id),
+    .delete("/api/sessions/:id", async (c) => {
+      const row = await store.destroy(c.get("owner"), c.req.param("id"));
+      return c.json(store.view(row), 202);
+    })
+    .get("/api/sessions/:id/events", async (c) => {
+      const row = await store.get(c.get("owner"), c.req.param("id"));
+      return streamSession(c, store, notifications, row.id);
     });
-  });
-  app.delete("/api/sessions/:id", async (c) =>
-    c.json(
-      store.view(await store.destroy(c.get("owner"), c.req.param("id"))),
-      202,
-    ),
-  );
-  app.get("/api/sessions/:id/events", async (c) => {
-    const row = await store.get(c.get("owner"), c.req.param("id"));
-    let last = Number(c.req.header("last-event-id")) || 0;
-    if (!Number.isSafeInteger(last) || last < 0 || last > 2147483647) last = 0;
-    c.header("X-Accel-Buffering", "no");
-    return streamSSE(
-      c,
-      async (stream) => {
-        // Short-lived streams reauthorize on reconnect and work through idle proxy timeouts.
-        for (let i = 0; i < 60 && !stream.aborted; i++) {
-          for (const event of await store.history(row.id, last)) {
-            await stream.writeSSE({
-              data: JSON.stringify(event),
-              id: String(event.id),
-            });
-            last = event.id;
-          }
-          if (i % 10 === 0) await stream.write(": keepalive\n\n");
-          await stream.sleep(1000);
-        }
-      },
-      async () => {},
-    );
-  });
+
   app.all("/api/*", (c) => c.json({ error: "Not found." }, 404));
   app.use("*", serveStatic({ root: "./dist/web" }));
   app.get("*", serveStatic({ path: "./dist/web/index.html" }));
-  return app;
+  return routes;
 }
+
+export type AppType = ReturnType<typeof api>;

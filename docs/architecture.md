@@ -33,7 +33,23 @@ flowchart TB
 
 Only the worker holds the Railway token. The [API](../src/api.ts) checks the signed owner cookie on every session route, including the server-sent event stream. Each invite code identifies one owner. The browser opens the trial domain directly and uses a separate temporary login.
 
-The [store](../src/store.ts) saves the session, job and first event in one transaction. A repeat request with the same owner, app and idempotency key returns the original session. The [catalog](../web/catalog.tsx) keeps the key in tab storage across refreshes when a response is lost.
+### Browser and API
+
+The [browser client](../web/lib/client.ts) infers request and response types from the Hono routes. The [catalog endpoint](../src/catalog.ts) supplies display metadata, including the icon, theme and login field type. Image references and probe settings stay on the server.
+
+The [store](../src/store.ts) saves the session, job and first event in one transaction. A repeat request with the same owner, app and idempotency key returns the original session. The [launch mutation](../web/features/sessions/mutations.ts) keeps the key in tab storage across refreshes when a response is lost.
+
+TanStack Query holds the session list and individual session details separately. Leaving a detail page drops its cached login. [Sign-in and sign-out](../web/features/auth/queries.ts) tell other open tabs to reload their identity without passing any credentials between tabs.
+
+### Progress events
+
+The detail endpoint reads the session and its events in a single repeatable-read transaction. The [browser](../web/features/sessions/use-session-events.ts) opens an SSE stream with the last event ID in that snapshot as `after`. On reconnect, the browser’s `Last-Event-ID` header takes precedence. The [stream handler](../src/session-stream.ts) subscribes before replaying later events so a commit during replay schedules another read.
+
+Each web process shares one [PostgreSQL listener](../src/notifications.ts) across its SSE streams. The [event trigger](../src/db.ts) sends only the session ID on `trybox_events` when an insert commits. Only streams for that session wake up. Concurrent notifications can share a read.
+
+Idle streams send a keepalive every ten seconds without querying PostgreSQL. The API closes streams after a minute so reconnects check ownership again. If the database listener reconnects, it registers `LISTEN` first and then wakes every active stream to catch up from its own cursor.
+
+The [session view](../web/features/sessions/session-state.ts) applies new events in order and ignores duplicates. The browser requests a fresh snapshot for temporary credentials or failure details. It disables periodic detail requests while the stream and query are healthy. A 15-second refresh covers disconnected streams, read errors and sessions awaiting cleanup recovery. The catalog and My sessions refresh their shared list every 20 seconds while visible.
 
 ## Session lifecycle
 

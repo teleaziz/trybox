@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Template, TemplateId } from "./contracts";
+import type { TemplateId } from "./contracts";
 import { parseImage } from "./images";
 import definitions from "./templates.json" with { type: "json" };
 
@@ -45,7 +45,6 @@ export const registry = z
     }
   });
 type Spec = z.infer<typeof definition>;
-export type TemplateUI = Pick<Spec, "name" | "icon" | "theme" | "login">;
 export const specs: Record<TemplateId, Spec> = registry.parse(definitions);
 export const templateIds = Object.keys(specs) as TemplateId[];
 export function isTemplateId(value: string): value is TemplateId {
@@ -72,12 +71,15 @@ export async function ready(
 }
 
 export const trialMs = 30 * 60_000;
-export function catalog(): Template[] {
+export function catalog() {
   return templateIds.map((id) => ({
     id,
     name: specs[id].name,
     description: specs[id].description,
-    enabled: true, // Keep older catalog clients working across a deploy.
+    icon: specs[id].icon,
+    login: specs[id].login,
+    theme: specs[id].theme,
+    enabled: true as const, // Keep older catalog clients working across a deploy.
     trialMinutes: trialMs / 60_000,
   }));
 }

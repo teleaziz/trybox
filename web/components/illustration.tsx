@@ -1,40 +1,11 @@
-import {
-  Box,
-  ChartNoAxesCombined,
-  Columns3,
-  Database,
-  NotebookPen,
-} from "lucide-react";
-import type { TemplateId } from "../src/contracts";
-
-import type { TemplateUI } from "../src/catalog";
-
-declare const __TEMPLATE_UI__: Record<
-  TemplateId,
-  TemplateUI & { capture: boolean }
->;
-export const ui = __TEMPLATE_UI__;
-const icons = {
-  box: Box,
-  notebook: NotebookPen,
-  database: Database,
-  columns: Columns3,
-  chart: ChartNoAxesCombined,
-};
-
-export function AppIcon({ id }: { id: TemplateId }) {
-  const Icon = icons[ui[id].icon];
-  return (
-    <span className={`app-icon theme-${ui[id].theme}`}>
-      <Icon aria-hidden />
-    </span>
-  );
-}
-
-export function BoxIllustration() {
+export function BoxIllustration({
+  className = "box-art",
+}: {
+  className?: string;
+}) {
   return (
     <svg
-      className="box-art"
+      className={className}
       viewBox="0 0 440 240"
       fill="none"
       aria-hidden="true"

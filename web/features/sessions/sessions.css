@@ -1,0 +1,130 @@
+@layer components {
+  .narrow {
+    max-width: 970px;
+    margin: 50px auto 0;
+  }
+  .narrow h1 {
+    font-size: clamp(29px, 4vw, 39px);
+  }
+  .narrow h2 {
+    font-size: 19px;
+  }
+  .session-list li + li {
+    border-top: 1px solid #e8e5e1;
+  }
+  .session-row .badge {
+    margin-left: auto;
+  }
+  .time-left,
+  .countdown {
+    color: var(--color-muted);
+    font: 500 13px var(--font-mono);
+  }
+  .time-left {
+    margin-left: auto;
+  }
+  .time-left + .badge {
+    margin-left: 0;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    border-radius: 20px;
+    background: #f2ecfe;
+    color: #633cb2;
+  }
+  .badge::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    background: currentColor;
+    border-radius: 50%;
+  }
+  .badge.ready {
+    background: #e5f8ed;
+    color: #137245;
+  }
+  .badge.destroyed,
+  .badge.expired {
+    background: #f1f2f5;
+    color: var(--color-muted);
+  }
+  .badge.failed,
+  .badge.unavailable,
+  .badge.cleanup_failed {
+    background: #fff1f0;
+    color: #ba2d27;
+  }
+  .credential {
+    display: flex;
+    align-items: center;
+    padding: 4px 5px 4px 12px;
+    background: #faf9f7;
+  }
+  .credential input {
+    min-width: 0;
+    width: 100%;
+    font: 14px var(--font-mono);
+  }
+  .events li {
+    position: relative;
+    padding-left: 22px;
+    padding-bottom: 20px;
+    overflow-wrap: anywhere;
+  }
+  .events li:last-child {
+    padding-bottom: 0;
+  }
+  .events li::before {
+    content: "";
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    top: 4px;
+    left: 0;
+    border-radius: 50%;
+    background: #b6b1bb;
+  }
+  .events li:last-child::before {
+    background: var(--color-accent);
+  }
+  .events li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 17px;
+    bottom: 1px;
+    left: 3px;
+    border-left: 1px solid #dedbe2;
+  }
+  .events time {
+    display: block;
+    font: 12px var(--font-mono);
+    color: var(--color-muted);
+    margin-bottom: 4px;
+  }
+}
+
+@media (max-width: 767px) {
+  .narrow {
+    margin-top: 32px;
+  }
+  .time-left {
+    display: none;
+  }
+  .time-left + .badge {
+    margin-left: auto;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}
+@media (max-width: 390px) {
+  .session-row .app-icon {
+    display: none;
+  }
+}

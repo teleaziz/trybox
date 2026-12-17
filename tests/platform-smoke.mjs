@@ -80,7 +80,7 @@ try {
   docker(["restart", web]);
   check(true);
   console.log(
-    "Postgres, authenticated API, job processing with fake provider, web restart and cleanup passed.",
+    "Postgres, authenticated API, SSE delivery and reconnect, fake provider, web restart and cleanup passed.",
   );
 } finally {
   try {
@@ -137,7 +137,37 @@ async function verify(restart) {
     assert.equal((await api("/api/sessions/" + id, "DELETE")).status, 202);
   }
   const { db, close } = await connect(DATABASE_URL);
+  let stream;
   try {
+    const response = await fetch(
+      PUBLIC_ORIGIN + "/api/sessions/" + id + "/events",
+      {
+        headers,
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+    assert.equal(response.status, 200);
+    stream = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let received = "";
+    async function untilPhase(phase) {
+      while (!received.includes(`"phase":"${phase}"`)) {
+        const { value, done } = await stream.read();
+        assert.ok(!done, "Event stream ended before " + phase);
+        received += value;
+      }
+    }
+    await untilPhase(restart ? "destroying" : "queued");
+    if (!restart) {
+      // This database is private to the disposable smoke-test container.
+      // Interrupt the listener while the worker advances the same open stream.
+      const { sql } = await import("drizzle-orm");
+      const result = await db.execute(sql`
+        select pg_terminate_backend(pid) as stopped from pg_stat_activity
+        where application_name = 'trybox-events' and datname = current_database()
+      `);
+      assert.deepEqual(result.rows, [{ stopped: true }]);
+    }
+
     const store = new Store(db, vault(Buffer.from(CREDENTIAL_KEY, "hex")));
     const provider = new FakeProvider();
     const scope = { projectId: "test", environmentId: "test" };
@@ -157,6 +187,7 @@ async function verify(restart) {
       ) {
         const detail = await (await api("/api/sessions/" + id)).json();
         if (detail.phase === (restart ? "destroyed" : "ready")) {
+          await untilPhase(detail.phase);
           assert.equal(provider.services.size, restart ? 0 : 1);
           assert.equal(!!detail.credentials, !restart);
           return;
@@ -166,6 +197,7 @@ async function verify(restart) {
     }
     throw new Error("Unexpected trial state");
   } finally {
+    await stream?.cancel();
     await close();
   }
 }

@@ -118,6 +118,17 @@ export async function initialize(db: DB) {
     await tx.execute(
       sql`create index if not exists events_session on events(session,id)`,
     );
+    // PostgreSQL delivers only committed inserts. Keep event details out of
+    // the notification, including for workers running during a rolling deploy.
+    await tx.execute(sql`create or replace function trybox_notify_event()
+      returns trigger language plpgsql as $$
+      begin
+        perform pg_notify('trybox_events', NEW.session);
+        return NEW;
+      end;
+      $$`);
+    await tx.execute(sql`create or replace trigger trybox_event_insert
+      after insert on events for each row execute function trybox_notify_event()`);
     await tx.execute(sql`create table if not exists quarantine (
       project text not null, service text not null, observed bigint not null, primary key(project,service))`);
     await tx.execute(sql`create table if not exists receipts (

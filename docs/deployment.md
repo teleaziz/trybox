@@ -13,7 +13,7 @@ docker build --platform linux/amd64 -t trybox-platform:local .
 node tests/platform-smoke.mjs
 ```
 
-The [smoke test](../tests/platform-smoke.mjs) starts an isolated PostgreSQL 17 instance and the production web image. It checks invite authentication, mounts a test-only provider for the session lifecycle, restarts the web process and verifies cleanup. It exposes no host ports and stops both containers on exit. No Railway token is needed.
+The [smoke test](../tests/platform-smoke.mjs) starts an isolated PostgreSQL 17 instance and the production web image. It checks invite authentication, mounts a test-only provider for the session lifecycle, interrupts the database listener to test event replay, restarts the web process and verifies cleanup. It exposes no host ports and stops both containers on exit. No Railway token is needed.
 
 ## 1. Separate the projects
 
@@ -45,7 +45,7 @@ For local runs against Railway, use `pnpm setup:env` to generate private files f
 
 | Service | Variable | Value |
 | --- | --- | --- |
-| Both | `DATABASE_URL` | Connection string for a dedicated PostgreSQL database. Tables are created on startup. |
+| Both | `DATABASE_URL` | Connection string for a dedicated PostgreSQL database. Use a direct or session-pooled connection. |
 | Both | `CREDENTIAL_KEY` | Same stable 64-character hex key on both services. Changing it affects stored logins and session ownership. |
 | Web | `PUBLIC_ORIGIN` | Exact HTTPS origin without a trailing slash. The local example uses `http://127.0.0.1:3001`. |
 | Web | `INVITE_CODES` | Comma-separated random codes of 20–512 characters each. Use a different code per person. Anyone sharing a code shares sessions. |
@@ -53,6 +53,8 @@ For local runs against Railway, use `pnpm setup:env` to generate private files f
 | Worker | `TRIAL_PROJECT_ID`, `TRIAL_ENVIRONMENT_ID` | UUIDs of the dedicated trial project and its environment. |
 | Worker | `TRIAL_TOKEN_TYPE`, `TRIAL_TOKEN` | Token type `project` or `workspace` and the corresponding secret. |
 | Worker | `ALLOW_LIVE_TRIALS` | Set to `true` only after checking scope, permissions, costs and the cleanup procedure. |
+
+Use PostgreSQL 14 or later for [`CREATE OR REPLACE TRIGGER`](https://www.postgresql.org/docs/14/sql-createtrigger.html). Both services initialize the tables, trigger function and event trigger at startup. Use the same schema owner for both. Each web replica needs one persistent [`LISTEN`](https://www.postgresql.org/docs/current/sql-listen.html) connection in addition to its pool of up to six connections. [Transaction pooling](https://www.pgbouncer.org/features.html) cannot maintain this subscription.
 
 Keep worker secrets out of the web service, client bundle, Git and screenshots. The catalog is the sole source of image pins. If you previously set per-app image variables in Railway, you can remove them after deploying this revision.
 

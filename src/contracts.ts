@@ -1,11 +1,4 @@
 export type TemplateId = keyof typeof import("./templates.json");
-export interface Template {
-  id: TemplateId;
-  name: string;
-  description: string;
-  enabled: true;
-  trialMinutes: number;
-}
 export type Phase =
   | "queued"
   | "creating"
@@ -45,12 +38,3 @@ export interface SessionEvent {
   message: string;
   at: string;
 }
-export interface Me {
-  authenticated: boolean;
-}
-// GET /api/me => Me. POST /api/login {inviteCode:string} => Me. POST /api/logout => 204
-// GET /api/templates => Template[]. GET /api/sessions => Session[] (credentials always null on list)
-// POST /api/sessions {templateId,idempotencyKey:uuid} => Session
-// GET /api/sessions/:id => Session & {events:SessionEvent[]}. DELETE => Session
-// GET /api/sessions/:id/events => SSE default message JSON SessionEvent
-// errors {error:string}. All POSTs Content-Type application/json.

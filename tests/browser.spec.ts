@@ -199,7 +199,7 @@ test("an unavailable trial hides access and still offers destruction", async ({
   page,
 }) => {
   const id = "783d1aa4-c0bf-444a-9196-279fda8cf201";
-  await page.route(`**/api/sessions/${id}/events`, (route) =>
+  await page.route(`**/api/sessions/${id}/events*`, (route) =>
     route.fulfill({ status: 204 }),
   );
   await page.route(`**/api/sessions/${id}`, (route) =>
@@ -288,4 +288,89 @@ test("a retry after losing the launch response and refreshing reuses the same se
       })
     ).ok(),
   ).toBe(true);
+});
+
+test("an open stream delivers launch progress without polling for each step", async ({
+  page,
+}) => {
+  await signIn(page, "/");
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "GET" && /^\/api\/sessions\/[^/]+$/.test(path))
+      reads.push(path);
+  });
+  await page.clock.install();
+  await page.getByRole("button", { name: "Try Flatnotes" }).click();
+  await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
+  await expect(page.getByText("Trial service created.")).toBeVisible();
+  const path = new URL(page.url()).pathname;
+  // The initial snapshot and the authenticated login read are the only GETs.
+  expect(reads).toEqual(["/api" + path, "/api" + path]);
+  await page.clock.fastForward(16_000);
+  await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
+  await page.getByRole("button", { name: "Destroy", exact: true }).click();
+  await page.getByRole("button", { name: "Destroy session" }).click();
+  await expect(
+    page.getByText("Session destroyed", { exact: true }),
+  ).toBeVisible();
+  expect(reads).toHaveLength(2);
+});
+
+test("recovers with a snapshot when the event endpoint is unavailable", async ({
+  page,
+}) => {
+  const id = "1394634e-00ed-46ba-b14b-5e7cc9f9d6cc";
+  await page.clock.install();
+  let reads = 0;
+  await page.route(`**/api/sessions/${id}/events*`, (route) =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.route(`**/api/sessions/${id}`, (route) =>
+    route.fulfill({
+      json: {
+        id,
+        templateId: "flatnotes",
+        phase: ++reads === 1 ? "creating" : "destroyed",
+        createdAt: new Date().toISOString(),
+        credentials: null,
+        url: null,
+        events: [],
+        expiresAt: null,
+        readyAt: null,
+        error: null,
+        cleanupError: null,
+      },
+    }),
+  );
+  await signIn(page, "/sessions/" + id);
+  await expect(
+    page.getByRole("heading", { name: "Starting Flatnotes" }),
+  ).toBeVisible();
+  await page.clock.fastForward(16_000);
+  await expect(
+    page.getByText("Session destroyed", { exact: true }),
+  ).toBeVisible();
+});
+
+test("signing out clears an open trial in another tab", async ({
+  page,
+  context,
+}) => {
+  await signIn(page, "/");
+  await page.getByRole("button", { name: "Try Flatnotes" }).click();
+  await expect(page.getByRole("link", { name: "Open app" })).toBeVisible();
+  const path = new URL(page.url()).pathname;
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Invite code")).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+  await other.close();
+  await signIn(page, path);
+  await page.getByRole("button", { name: "Destroy", exact: true }).click();
+  await page.getByRole("button", { name: "Destroy session" }).click();
+  await expect(
+    page.getByText("Session destroyed", { exact: true }),
+  ).toBeVisible();
 });

@@ -257,7 +257,7 @@ describe("Durable lifecycle", () => {
 it("requires invites and rejects cross-owner access, cross-origin writes and template overrides", async () => {
   const origin = "https://trybox.test";
   const invites = [randomUUID(), randomUUID()];
-  const app = api(store, { origin, invites });
+  const app = api(store, { origin, invites }, database.notifications);
   const request = (
     path: string,
     cookie = "",

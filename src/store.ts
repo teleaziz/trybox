@@ -230,8 +230,20 @@ export class Store {
       return row;
     });
   }
-  async get(owner: string, id: string) {
-    const [row] = await this.db.select().from(sessions).where(owned(id, owner));
+  async detail(owner: string, id: string) {
+    // A worker transition between these reads must not pair an old login
+    // with newer removal events.
+    return this.db.transaction(
+      async (tx) => {
+        const row = await this.get(owner, id, tx);
+        const events = await this.history(id, 0, tx);
+        return { ...this.view(row, true), events };
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
+  }
+  async get(owner: string, id: string, db: DB = this.db) {
+    const [row] = await db.select().from(sessions).where(owned(id, owner));
     if (!row) throw new Problem(404, "Session not found.");
     return row;
   }
@@ -244,9 +256,13 @@ export class Store {
         .orderBy(desc(sql`(state->>'createdAt')::bigint`))
     ).map((row) => this.view(row));
   }
-  async history(id: string, after = 0): Promise<SessionEvent[]> {
+  async history(
+    id: string,
+    after = 0,
+    db: DB = this.db,
+  ): Promise<SessionEvent[]> {
     return (
-      await this.db
+      await db
         .select()
         .from(events)
         .where(and(eq(events.session, id), gt(events.id, after)))

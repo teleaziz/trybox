@@ -1,0 +1,159 @@
+@layer components {
+  .hero {
+    min-height: 248px;
+  }
+  .catalog-heading h2 {
+    font: 600 13px var(--font-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .catalog-heading::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--color-line);
+  }
+  .capacity {
+    order: 1;
+    color: var(--color-muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .capacity:hover {
+    color: var(--color-accent);
+  }
+  .slots {
+    display: flex;
+    gap: 3px;
+    margin-right: 3px;
+  }
+  .slots i {
+    height: 12px;
+    width: 9px;
+    border: 1px solid #97939e;
+    border-radius: 2px;
+  }
+  .slots .filled {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+  }
+  .preview,
+  .preview-fallback {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 2.38;
+    background: radial-gradient(var(--dot) 0.9px, transparent 1px) center / 6px
+      6px var(--tint);
+    border-bottom: 1px solid var(--color-line);
+    flex-shrink: 0;
+  }
+  .preview-fallback {
+    display: grid;
+    place-items: center;
+  }
+  .preview-fallback .app-icon {
+    transform: rotate(-7deg) scale(2.6);
+    background: white;
+    box-shadow: 0 3px 9px #14162012;
+  }
+  .preview {
+    cursor: zoom-in;
+  }
+  .preview:focus-visible {
+    outline-offset: -4px;
+  }
+  .preview img {
+    position: absolute;
+    left: 7%;
+    top: 13%;
+    width: 86%;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px #211e2b22,
+      0 6px 18px #211e2b20;
+    transition: transform 0.3s;
+  }
+  .preview span {
+    position: absolute;
+    right: 13px;
+    top: 13px;
+    border-radius: 8px;
+    background: white;
+    border: 1px solid #171b250d;
+    padding: 8px;
+    opacity: 0;
+    box-shadow: 0 2px 6px #1015280a;
+    transition: opacity 0.15s;
+  }
+  .preview:hover img,
+  .preview:focus-visible img {
+    transform: translateY(-3px);
+  }
+  .preview:hover span,
+  .preview:focus-visible span {
+    opacity: 1;
+  }
+  .app-content {
+    padding: 20px 24px;
+  }
+  .app-content h3 {
+    font-size: 21px;
+    letter-spacing: -0.035em;
+    margin: 0;
+  }
+}
+
+@media (min-width: 768px) and (max-height: 820px) {
+  .hero {
+    min-height: 206px;
+  }
+  .box-art {
+    width: 33%;
+  }
+  .preview,
+  .preview-fallback {
+    aspect-ratio: 2.65;
+  }
+  .app-content {
+    padding: 20px 22px;
+  }
+}
+@media (max-width: 940px) {
+  .app-content {
+    padding: 18px;
+  }
+  .hero {
+    min-height: 206px;
+  }
+}
+@media (max-width: 767px) {
+  .hero {
+    padding-block: 32px;
+    min-height: auto;
+  }
+  .app-content h3 {
+    font-size: 20px;
+  }
+  .app-actions .btn,
+  .app-actions span {
+    font-size: 13px;
+  }
+  .catalog-heading h2,
+  .capacity {
+    font-size: 12px;
+  }
+}
+@media (max-width: 390px) {
+  .slots {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .preview span {
+    top: 6px;
+    right: 6px;
+    padding: 6px;
+    opacity: 1;
+  }
+}

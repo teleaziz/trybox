@@ -18,6 +18,12 @@
 
 These are Trybox policies. Railway quotas and actual startup times can differ. The worker requests 0.5 vCPU and 0.5 GB per trial replica. Verify effective limits for your account.
 
+## Troubleshoot delayed progress
+
+If the web log shows `Session event listener disconnected`, check PostgreSQL connectivity, available connections and the [pooling mode](deployment.md#3-configure-the-services). Expect one `trybox-events` session per running web process in `pg_stat_activity`. An idle listener is normal. The web process retries after one second and backs off to 30 seconds for repeated connection failures. On reconnect, it reads missed events for open streams.
+
+The browser can stay connected to the web process during a database listener outage. Reload the session page for a fresh snapshot if ordinary database reads still work. If the browser loses the event stream, it refreshes active session details every 15 seconds until the stream reconnects. A session in `cleanup_failed` also refreshes every 15 seconds to pick up recovery attempts.
+
 ## Read the worker report
 
 A nonzero [reconciliation report](../src/reconcile.ts) points to sessions or services that need attention.

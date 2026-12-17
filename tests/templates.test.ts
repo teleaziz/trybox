@@ -101,6 +101,9 @@ it.each(templateIds)(
       id,
       name: specs[id].name,
       description: specs[id].description,
+      icon: specs[id].icon,
+      login: specs[id].login,
+      theme: specs[id].theme,
       enabled: true,
       trialMinutes: 30,
     });
