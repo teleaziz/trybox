@@ -10,6 +10,7 @@
     "web": "node --import tsx src/server.ts",
     "worker": "node --import tsx src/worker.ts",
     "retry:cleanup": "node --import tsx src/retry-cleanup.ts",
+    "template": "node --import tsx tools/template.ts",
     "check:images": "node --import tsx src/check-images.ts",
     "build": "vite build --config web/vite.config.ts",
     "typecheck": "tsc --noEmit",

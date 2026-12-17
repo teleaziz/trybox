@@ -1,0 +1,45 @@
+name: Build a trial image
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Reviewed template ID from src/templates.json
+        type: string
+        required: true
+      publish:
+        description: Push the tested image to GHCR and print its catalog entry
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP: ${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install CLI dependencies
+        run: |
+          corepack enable
+          pnpm install --prod --frozen-lockfile
+      - name: Build and smoke-test locally
+        if: ${{ !inputs.publish }}
+        run: node --import tsx tools/template.ts test "$APP"
+      - name: Sign in to GHCR
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Build, smoke-test and publish the tested image
+        if: inputs.publish
+        env:
+          GHCR_OWNER: ${{ github.repository_owner }}
+        run: node --import tsx tools/template.ts publish "$APP" "$GITHUB_SHA"
