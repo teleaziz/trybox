@@ -4,6 +4,7 @@ import { vault } from "./crypto";
 import { Store } from "./store";
 import { RailwayProvider } from "./railway/index";
 import { templateIds } from "./catalog";
+import { track } from "./telemetry";
 
 export async function live(mode: "worker" | "operator" = "worker") {
   const { connection, key, scope, images, token, tokenType } = workerConfig(
@@ -38,7 +39,7 @@ export async function live(mode: "worker" | "operator" = "worker") {
   const inventory = { store: new Store(pool.db, credentials), scope, provider };
   const store = runner ? new Store(runner.db, credentials) : inventory.store;
   return {
-    runtime: { store, scope, provider, images },
+    runtime: { store, scope, provider, images, track },
     inventory,
     canRun: !!runner,
     async close() {

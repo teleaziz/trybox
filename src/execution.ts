@@ -129,7 +129,28 @@ export async function execute(input: Input): Promise<Decision> {
 export async function tick(runtime: Runtime, only?: string) {
   const claim = await runtime.store.claim(runtime.scope, runtime.images, only);
   if (!claim) return false;
+  const started = performance.now();
   const result = await execute({ ...runtime, ...claim });
-  await runtime.store.commit(claim, result);
+  const durationMs = Math.round(performance.now() - started);
+  // The transaction can reject a stale step or turn a late result into a timeout.
+  const { outcome, at } = await runtime.store.commit(claim, result);
+  const { row, job } = claim;
+  runtime.track?.(row, {
+    event: "trial.step",
+    step: job.step,
+    durationMs,
+    outcome,
+  });
+  if (outcome === "ready")
+    runtime.track?.(row, {
+      event: "trial.ready",
+      durationMs: at - row.state.createdAt,
+    });
+  if (outcome === "done")
+    runtime.track?.(row, {
+      event: "trial.finished",
+      outcome: row.state.outcome!,
+      lifetimeMs: at - row.state.createdAt,
+    });
   return true;
 }

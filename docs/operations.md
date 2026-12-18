@@ -18,6 +18,20 @@
 
 These are Trybox policies. Railway quotas and actual startup times can differ. The worker requests 0.5 vCPU and 0.5 GB per trial replica. Verify effective limits for your account.
 
+## Railway Observability
+
+Open **Observability** in the platform environment running the worker. Use **Number** for totals and medians across the selected time range. These [RailQL queries](https://docs.railway.com/observability/railql/language-reference) use the worker's single-line JSON logs.
+
+| Panel | Query |
+| --- | --- |
+| Successful launches by app | `logs{@event="trial.ready"} rollup count by @template` |
+| Median time to ready by app (ms) | `logs{@event="trial.ready"} rollup histogram(@durationMs) by @template \| p50` |
+| Median step duration (ms) | `logs{@event="trial.step"} rollup histogram(@durationMs) by @step \| p50` |
+
+Filter with `logs{@sessionId="SESSION_UUID"}` to follow one trial. Each `trial.step` measures a single execution attempt, excluding queue time and waits between polls. The worker logs the outcome after the database transaction commits. A stale result cannot count as a launch.
+
+`trial.ready` measures elapsed time from the launch request to first readiness, including queue time. `trial.finished` records the original outcome and lifetime through verified worker cleanup. A cleanup retry can close a reopened session again. Use the database event history for an authoritative record.
+
 ## Troubleshoot delayed progress
 
 If startup reports an existing worker, check the active deployment and any running cleanup or live trial command. Only one connection can hold the worker advisory lock. A disconnected worker exits. Restart it after connectivity recovers to resume due jobs.

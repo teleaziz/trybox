@@ -1,5 +1,13 @@
 import { templateIds } from "../src/catalog";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { jobs, type Step } from "../src/db";
@@ -8,6 +16,7 @@ import { Store } from "../src/store";
 import { FakeProvider } from "./fake";
 import { testDatabase } from "./database";
 import { tick } from "../src/execution";
+import { track } from "../src/telemetry";
 import { loop } from "../src/loop";
 import { ProviderError } from "../src/provider";
 import { api } from "../src/api";
@@ -40,6 +49,76 @@ async function run(until?: Step) {
   throw new Error("Did not settle");
 }
 describe("Durable lifecycle", () => {
+  it("logs the original time to ready and verified cleanup without private fields", async () => {
+    const { id, state } = await launch();
+    await run("probe");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const rt = { ...runtime(), track };
+      await tick(rt);
+      const ready = now;
+      now += 5000;
+      await store.destroy("user", id);
+      await run("verify");
+      await tick(rt);
+      const entries = log.mock.calls.map(([line]) => JSON.parse(line));
+      const base = { sessionId: id, template: "flatnotes" };
+      expect(entries).toEqual([
+        {
+          ...base,
+          message: "trial.step",
+          event: "trial.step",
+          step: "probe",
+          durationMs: expect.any(Number),
+          outcome: "ready",
+        },
+        {
+          ...base,
+          message: "trial.ready",
+          event: "trial.ready",
+          durationMs: ready - state.createdAt,
+        },
+        {
+          ...base,
+          message: "trial.step",
+          event: "trial.step",
+          step: "verify",
+          durationMs: expect.any(Number),
+          outcome: "done",
+        },
+        {
+          ...base,
+          message: "trial.finished",
+          event: "trial.finished",
+          lifetimeMs: now - state.createdAt,
+          outcome: "destroyed",
+        },
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each(["stale", "fail"])(
+    "does not count a successful probe committed as %s as a launch",
+    async (outcome) => {
+      const { id } = await launch();
+      await run("probe");
+      provider.hooks.probe = async () => {
+        if (outcome === "stale") await store.destroy("user", id);
+        else now += 180001;
+      };
+      const record = vi.fn<typeof track>();
+      await tick({ ...runtime(), track: record });
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(record.mock.calls[0][1]).toMatchObject({
+        event: "trial.step",
+        step: "probe",
+        outcome,
+      });
+    },
+  );
+
   it("finishes the current step on shutdown without claiming a second launch", async () => {
     const first = await launch();
     now++;

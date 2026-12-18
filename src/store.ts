@@ -666,7 +666,7 @@ export class Store {
           await save(tx, current, now);
         }
         if (patch) await recordLateResult(tx, current, patch, now);
-        return;
+        return { outcome: "stale" as const, at: now };
       }
       const drop = () => tx.delete(jobs).where(eq(jobs.id, row.id));
       // An explicit rejection cannot authorize adoption of a same-named service.
@@ -756,6 +756,7 @@ export class Store {
           );
           await drop();
       }
+      return { outcome: decision.kind, at: now };
     });
   }
   async late(id: string) {

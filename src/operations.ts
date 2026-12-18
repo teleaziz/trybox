@@ -8,12 +8,14 @@ import {
   type Target,
 } from "./provider";
 import type { Claim, Store } from "./store";
+import type { track } from "./telemetry";
 
 export interface Runtime {
   store: Store;
   provider: Provider;
   scope: Omit<Target, "name">;
   images: Images;
+  track?: typeof track;
   duration?: number;
   jitter?: () => number;
 }
