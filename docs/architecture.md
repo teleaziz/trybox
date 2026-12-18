@@ -104,4 +104,4 @@ The [Playwright servers](../tests/browser-server.ts) run the API and worker with
 
 ## Edit the diagram
 
-To edit the [whiteboard](trybox-system-design.excalidraw), open it in VS Code with the Excalidraw Editor extension or import it into Excalidraw. It includes the individual worker steps and optional paths.
+To edit the [whiteboard](trybox-system-design.excalidraw), open it in VS Code with the Excalidraw Editor extension or import it into Excalidraw. It shows the platform, trial project and the main launch and cleanup steps.
