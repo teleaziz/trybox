@@ -16,8 +16,9 @@ const ids = ({ environmentId, serviceId }: Service) => ({
   environmentId,
   serviceId,
 });
-function requireSuccess(value: boolean) {
-  if (value !== true) throw new ProviderError("retry");
+function requireSuccess(value: boolean, operation: string) {
+  if (value !== true)
+    throw new ProviderError("retry", { operation, errorSource: "unconfirmed" });
 }
 
 function allowedHost(hostname: string) {
@@ -171,7 +172,7 @@ export class RailwayProvider implements Provider {
     const result = await this.request(op.ApplyLimitsDocument, {
       input: { ...ids(service), memoryGB: 0.5, vCPUs: 0.5 },
     });
-    requireSuccess(result.serviceInstanceLimitsUpdate);
+    requireSuccess(result.serviceInstanceLimitsUpdate, "ApplyLimits");
   }
 
   private async existingDomain(service: Service) {
@@ -222,7 +223,7 @@ export class RailwayProvider implements Provider {
         variables: { TRYBOX_USERNAME, TRYBOX_PASSWORD },
       },
     });
-    requireSuccess(result.variableCollectionUpsert);
+    requireSuccess(result.variableCollectionUpsert, "SetVariables");
   }
 
   async attach(service: Service, image: string) {
@@ -237,13 +238,13 @@ export class RailwayProvider implements Provider {
       ...ids(service),
       input: { source: { image } },
     });
-    requireSuccess(result.serviceInstanceUpdate);
+    requireSuccess(result.serviceInstanceUpdate, "AttachImage");
   }
 
   async deployment(service: Service, trigger: boolean) {
     const current = await this.instance(service).catch((error: unknown) => {
       if (trigger && error instanceof ProviderError && error.kind === "retry")
-        throw new RequestNotSent();
+        throw new RequestNotSent(error.diagnostic);
       throw error;
     });
     if (current.latestDeployment) return current.latestDeployment.id;
@@ -305,6 +306,7 @@ export class RailwayProvider implements Provider {
       requireSuccess(
         (await this.request(op.RemoveDomainDocument, { id: domain.id }))
           .serviceDomainDelete,
+        "RemoveDomain",
       );
     requireSuccess(
       (
@@ -313,6 +315,7 @@ export class RailwayProvider implements Provider {
           environmentId: service.environmentId,
         })
       ).serviceDelete,
+      "RemoveService",
     );
     // The worker persists the verification step separately and calls find again.
   }

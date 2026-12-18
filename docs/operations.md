@@ -32,6 +32,27 @@ Filter with `logs{@sessionId="SESSION_UUID"}` to follow one trial. Each `trial.s
 
 `trial.ready` measures elapsed time from the launch request to first readiness, including queue time. `trial.finished` records the original outcome and lifetime through verified worker cleanup. A cleanup retry can close a reopened session again. Use the database event history for an authoritative record.
 
+### Diagnose a failed removal
+
+Copy the UUID from `/sessions/<uuid>`. In **Deploy Logs**, use `@sessionId="SESSION_UUID"` to see the full sequence in that deployment. If the worker restarted or redeployed, use `logs{@sessionId="SESSION_UUID"}` in **Observability** across the incident time range.
+
+Add `@outcome="fail"` to isolate failures. The worker emits committed step failures at `level=error`. Filtering by severity alone hides retries and failures from older workers that logged every outcome at info level.
+
+Read the last failed `trial.step` and any preceding retries. The step identifies where cleanup stopped. `locate` checks ownership, `remove` requests deletion and `verify` checks inventory for absence. For a failed Railway request, `operation` identifies the specific call, such as `Inventory`, `Instance`, `RemoveDomain` or `RemoveService`.
+
+| `errorKind` | What to check |
+| --- | --- |
+| `retry` | A temporary failure triggered backoff. Check `errorSource` and `httpStatus` for rate limits, transport problems or an unconfirmed mutation. |
+| `deadline` | The window expired. Check earlier retries and the session’s `cleanupRetryAt`. |
+| `denied` | Check token permissions and project/environment binding. |
+| `conflict` | Compare the service identity and late receipts with inventory before acting. |
+| `invalid` | Check the operation and response category. HTTP 200 can still contain a GraphQL rejection. `graphqlCode` is present only for recognized codes. |
+| `unexpected` | The worker caught an unclassified exception. Investigate the step in the deployed worker revision. |
+
+The worker omits exception text, provider messages, request variables and raw responses. Earlier logs cannot recover details discarded before this logging was deployed.
+
+Before repeating a removal, the worker looks up the exact service again. If it is already absent, cleanup finishes without another delete. A failed lookup cannot confirm absence. Permission denials, identity conflicts, invalid requests and unexpected exceptions stop cleanup for [operator review](#recover-a-failed-cleanup).
+
 ## Troubleshoot delayed progress
 
 If startup reports an existing worker, check the active deployment and any running cleanup or live trial command. Only one connection can hold the worker advisory lock. A disconnected worker exits. Restart it after connectivity recovers to resume due jobs.

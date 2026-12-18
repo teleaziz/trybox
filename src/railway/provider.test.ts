@@ -250,6 +250,52 @@ test("removes only the verified service and its domain, then tolerates repeated 
   expect(network).toHaveBeenCalledTimes(5);
 });
 
+test("identifies the rejected delete without forwarding GraphQL messages or arbitrary codes", async () => {
+  const privateValue = randomUUID();
+  for (const code of ["BAD_USER_INPUT", privateValue]) {
+    respond(inventory(), instance());
+    network.mockResolvedValueOnce(
+      Response.json({
+        data: { serviceDelete: true },
+        errors: [
+          {
+            message: privateValue,
+            extensions: { code, details: privateValue },
+          },
+        ],
+      }),
+    );
+    const failure = railway.destroy(service);
+    await expect(failure).rejects.toMatchObject({
+      kind: "invalid",
+      message: "invalid",
+      diagnostic: {
+        operation: "RemoveService",
+        errorSource: "graphql",
+        httpStatus: 200,
+        graphqlCode: code === privateValue ? undefined : code,
+      },
+    });
+    await failure.catch((error) =>
+      expect(JSON.stringify(error)).not.toContain(privateValue),
+    );
+  }
+});
+
+test("distinguishes a failed domain removal from a failed service removal", async () => {
+  respond(inventory(), instance({ domains: { serviceDomains: [domain] } }));
+  network.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(railway.destroy(service)).rejects.toMatchObject({
+    kind: "retry",
+    diagnostic: {
+      operation: "RemoveDomain",
+      errorSource: "http",
+      httpStatus: 503,
+    },
+  });
+  expect(network).toHaveBeenCalledTimes(3);
+});
+
 test.each([
   inventory([{ ...node, id: "other" }]),
   inventory([{ ...node, name: "renamed" }]),

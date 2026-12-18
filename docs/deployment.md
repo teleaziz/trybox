@@ -81,6 +81,8 @@ Deploy the root [Dockerfile](../Dockerfile) twice from the same revision in the 
 
 Stop the previous worker before starting its replacement. When upgrading from per-job leases, let any running cleanup or spike commands finish before starting the new worker. Older workers do not take the database-wide lock. Existing databases can retain the unused `jobs.lease` and `jobs.until` columns. No data migration is required.
 
+The worker emits [cleanup diagnostics](operations.md#diagnose-a-failed-removal) in its JSON logs. Deploying a new worker leaves sessions awaiting operator review in place. Review those sessions before retrying cleanup.
+
 To run the platform locally against Railway, run `pnpm build && pnpm web` in one terminal and `pnpm worker` in another. Open the configured `PUBLIC_ORIGIN` and sign in with an invite code.
 
 Restart both processes when updating their shared configuration. Before switching trial projects, stop admitting launches and drain all active trials using the original worker. Check [reconciliation and cleanup](operations.md) for outstanding resources.

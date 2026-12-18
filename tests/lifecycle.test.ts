@@ -116,6 +116,71 @@ describe("Durable lifecycle", () => {
         step: "probe",
         outcome,
       });
+      if (outcome === "fail")
+        expect(record.mock.calls[0][1]).toHaveProperty("errorKind", "deadline");
+      else expect(record.mock.calls[0][1]).not.toHaveProperty("errorKind");
+    },
+  );
+
+  it.each(["invalid", "unexpected", "retry"] as const)(
+    "logs only safe fields when removal returns %s",
+    async (errorKind) => {
+      const { id } = await launch();
+      await run();
+      await store.destroy("user", id);
+      await run("remove");
+      const detail = {
+        operation: "RemoveService",
+        errorSource: "graphql",
+        httpStatus: 200,
+        graphqlCode: "BAD_USER_INPUT",
+      } as const;
+      const privateValue = randomUUID();
+      provider.hooks.destroy = async () => {
+        const context = { ...detail, extra: privateValue };
+        const error =
+          errorKind === "unexpected"
+            ? new Error()
+            : new ProviderError(errorKind, context);
+        error.message = privateValue;
+        error.name = privateValue;
+        throw error;
+      };
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await tick({ ...runtime(), track });
+        const retry = errorKind === "retry";
+        expect(log).toHaveBeenCalledTimes(retry ? 1 : 0);
+        expect(errorLog).toHaveBeenCalledTimes(retry ? 0 : 1);
+        const output = retry ? log : errorLog;
+        expect(JSON.parse(output.mock.calls[0][0])).toEqual({
+          message: "trial.step",
+          ...(retry ? {} : { level: "error" }),
+          event: "trial.step",
+          step: "remove",
+          sessionId: id,
+          template: "flatnotes",
+          durationMs: expect.any(Number),
+          outcome: retry ? "retry" : "fail",
+          errorKind,
+          ...(errorKind === "unexpected" ? {} : detail),
+        });
+      } finally {
+        errorLog.mockRestore();
+        log.mockRestore();
+      }
+      const persisted = JSON.stringify([
+        await current(id),
+        await store.history(id),
+      ]);
+      expect(persisted).not.toContain(privateValue);
+      expect(persisted).not.toContain("RemoveService");
+      if (errorKind !== "retry")
+        expect(await current(id)).toMatchObject({
+          phase: "cleanup_failed",
+          cleanupError: "Removal failed. Operator review required.",
+        });
     },
   );
 
@@ -304,6 +369,20 @@ describe("Durable lifecycle", () => {
     expect(provider.calls.filter((x) => x === "destroy")).toHaveLength(2);
     expect(provider.services.size).toBe(0);
   });
+  it("stops before retrying deletion when another service takes the name", async () => {
+    const { id } = await launch();
+    await run();
+    const { name } = await current(id);
+    provider.hooks.destroy = async () => {
+      provider.services.set(name, "replacement");
+      throw new ProviderError("retry");
+    };
+    await store.destroy("user", id);
+    await run();
+    expect((await current(id)).phase).toBe("cleanup_failed");
+    expect(provider.calls.filter((call) => call === "destroy")).toHaveLength(1);
+    expect(provider.services.get(name)).toBe("replacement");
+  });
   it("preserves the original failure when deletion is denied", async () => {
     const { id } = await launch();
     provider.hooks.status = async () => {
@@ -483,6 +562,7 @@ it("reconciles an ambiguous delete after the service disappeared", async () => {
   await run();
   expect((await current(id)).phase).toBe("destroyed");
   expect(provider.services.size).toBe(0);
+  expect(provider.calls.filter((call) => call === "destroy")).toHaveLength(1);
 });
 
 it("keeps a renamed service under review when only a late receipt has its ID", async () => {

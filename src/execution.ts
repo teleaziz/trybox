@@ -6,6 +6,7 @@ import type { ProvisionResult, Infrastructure } from "./lifecycle/types";
 import { operations, type Input, type Runtime } from "./operations";
 import { ProviderError, RequestNotSent } from "./provider";
 import type { Decision } from "./store";
+import type { StepDiagnostic } from "./telemetry";
 
 export type { Runtime } from "./operations";
 
@@ -29,10 +30,13 @@ function isProvisionStep(step: Step): step is ProvisionResult["step"] {
 const mismatch = {
   kind: "fail",
   message: "Resource ownership mismatch. Operator review required.",
+  diagnostic: { errorKind: "conflict" },
 } as const;
 
 // One claim authorizes one operation. Only Store.commit can advance the job.
-export async function execute(input: Input): Promise<Decision> {
+export async function execute(
+  input: Input,
+): Promise<Decision & { diagnostic?: StepDiagnostic }> {
   const {
     row: { state },
     job: { step },
@@ -85,6 +89,11 @@ export async function execute(input: Input): Promise<Decision> {
         return outcome;
     }
   } catch (error) {
+    // Never forward the exception, its message, or any request variables.
+    const diagnostic: StepDiagnostic =
+      error instanceof ProviderError
+        ? { errorKind: error.kind, ...error.diagnostic }
+        : { errorKind: "unexpected" };
     // A successful write can still be followed by a decision error. Commit
     // the returned identifiers with the failure so cleanup can use them.
     if (completed) {
@@ -99,6 +108,7 @@ export async function execute(input: Input): Promise<Decision> {
         kind: "fail",
         message: "Launch could not continue. Operator review required.",
         patch,
+        diagnostic,
       };
     }
     if (error instanceof ProviderError) {
@@ -108,17 +118,19 @@ export async function execute(input: Input): Promise<Decision> {
           error instanceof RequestNotSent &&
           !input.replay &&
           (step === "create" || step === "trigger");
-        return retry(input, unsent);
+        return { ...retry(input, unsent), diagnostic };
       }
-      if (error.kind === "conflict") return mismatch;
+      if (error.kind === "conflict") return { ...mismatch, diagnostic };
       if (error.kind === "denied")
         return {
           kind: "fail",
           message: "Railway denied the request. Operator review required.",
+          diagnostic,
         };
     }
     return {
       kind: "fail",
+      diagnostic,
       message: launching
         ? "App setup failed."
         : "Removal failed. Operator review required.",
@@ -130,7 +142,7 @@ export async function tick(runtime: Runtime, only?: string) {
   const claim = await runtime.store.claim(runtime.scope, runtime.images, only);
   if (!claim) return false;
   const started = performance.now();
-  const result = await execute({ ...runtime, ...claim });
+  const { diagnostic, ...result } = await execute({ ...runtime, ...claim });
   const durationMs = Math.round(performance.now() - started);
   // The transaction can reject a stale step or turn a late result into a timeout.
   const { outcome, at } = await runtime.store.commit(claim, result);
@@ -140,6 +152,11 @@ export async function tick(runtime: Runtime, only?: string) {
     step: job.step,
     durationMs,
     outcome,
+    ...(outcome === "fail" && (result.kind !== "fail" || result.timeout)
+      ? { errorKind: "deadline" }
+      : outcome === "fail" || outcome === "retry"
+        ? diagnostic
+        : undefined),
   });
   if (outcome === "ready")
     runtime.track?.(row, {

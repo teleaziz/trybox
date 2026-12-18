@@ -31,18 +31,41 @@ export interface Provider {
   probe(hostname: string, id: TemplateId): Promise<boolean>;
   destroy(service: Service): Promise<void>; // check identity, idempotent, caller verifies find
 }
+// Only metadata derived from local operations and fixed categories may cross
+// the adapter boundary. Never attach a request, response or raw error here.
+export interface RequestDiagnostic {
+  operation: string;
+  errorSource:
+    | "http"
+    | "graphql"
+    | "missing_data"
+    | "transport"
+    | "timeout"
+    | "invalid_json"
+    | "cooldown"
+    | "unconfirmed";
+  httpStatus?: number;
+  graphqlCode?: string;
+}
+
 export class ProviderError extends Error {
+  readonly diagnostic?: RequestDiagnostic;
+
   constructor(
     readonly kind: "retry" | "denied" | "conflict" | "invalid",
-    message = kind as string,
+    detail: string | RequestDiagnostic = kind,
   ) {
-    super(message);
+    super(typeof detail === "string" ? detail : kind);
+    if (typeof detail !== "string") {
+      const { operation, errorSource, httpStatus, graphqlCode } = detail;
+      this.diagnostic = { operation, errorSource, httpStatus, graphqlCode };
+    }
   }
 }
 
 // A local refusal or failed preflight can prove the write was never sent.
 export class RequestNotSent extends ProviderError {
-  constructor() {
-    super("retry");
+  constructor(diagnostic?: RequestDiagnostic) {
+    super("retry", diagnostic);
   }
 }
