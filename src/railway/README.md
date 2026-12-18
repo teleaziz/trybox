@@ -1,6 +1,6 @@
 # Railway adapter
 
-[Architecture](../../docs/architecture.md) · [Deployment](../../docs/deployment.md) · [Cleanup](../../docs/operations.md)
+[Architecture](../../docs/architecture.md) · [Deployment](../../docs/deployment.md)
 
 The [adapter](index.ts) implements the worker’s [provider interface](../provider.ts) using [typed GraphQL operations](operations.graphql). The [HTTP client](client.ts) handles authentication, response classification and rate limits. The [registry client](registry.ts) verifies anonymous image access separately.
 

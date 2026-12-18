@@ -16,4 +16,4 @@ Read the [README](README.md) and [architecture guide](docs/architecture.md) befo
 
 Use the fake provider by default. Run `pnpm typecheck` and the relevant [tests](README.md#development). Cover duplicate launches, ambiguous writes, cancellation, competing worker startup, worker restart, expiry with the browser closed, repeated deletion and failed cleanup.
 
-Live trials incur charges and consume creation slots. Keep them explicit, bounded and confined to a designated trial project. Report the checks performed, unresolved provider behavior and any remaining resources. Keep the [deployment](docs/deployment.md) and [operations](docs/operations.md) guides current.
+Live trials incur charges and consume creation slots. Keep them explicit, bounded and confined to a designated trial project. Report the checks performed, unresolved provider behavior and any remaining resources. Keep the [deployment and cleanup instructions](docs/deployment.md) current.

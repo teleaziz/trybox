@@ -1,6 +1,6 @@
 # How Trybox runs a trial
 
-[Back to Trybox](../README.md) · [Deploy](deployment.md) · [Operate](operations.md) · [Editable whiteboard](trybox-system-design.excalidraw)
+[Back to Trybox](../README.md) · [Deploy](deployment.md) · [Editable whiteboard](trybox-system-design.excalidraw)
 
 The browser can close immediately after a launch request. PostgreSQL holds the work, and the worker keeps running until the app is ready or cleanup takes over.
 
@@ -96,7 +96,7 @@ Destroy, cancellation, expiry and launch failure change the desired state to `de
 - **Cancellation during creation.** A late service ID is saved as a receipt. The stale worker cannot mark the session ready. Conflicting IDs invalidate pending work and require review.
 - **Worker restart.** The next worker resumes persisted jobs. [Reconciliation](../src/reconcile.ts) checks inventory and health at startup and every five minutes. A failed management read leaves the last health observation intact. A recovered app keeps its original expiry.
 
-Unverified cleanup still occupies a slot. See [operator recovery](operations.md) for timeouts, ownership conflicts and missing services.
+Unverified cleanup still occupies a slot. See [failed cleanup](deployment.md#failed-cleanup) before retrying.
 
 ## Testing the boundaries
 

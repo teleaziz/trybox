@@ -58,4 +58,4 @@ pnpm test
 
 Run `pnpm e2e` for browser tests or `pnpm test:templates` for template checks. To test a real app locally with Docker, see [Trial images](templates/README.md).
 
-[Architecture](docs/architecture.md) · [Deploy on Railway](docs/deployment.md) · [Troubleshoot cleanup](docs/operations.md)
+[Architecture](docs/architecture.md) · [Deploy on Railway](docs/deployment.md)
